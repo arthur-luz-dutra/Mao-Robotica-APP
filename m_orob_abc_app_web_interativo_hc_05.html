@@ -1,0 +1,1557 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MãoRobô ABC — App Web Interativo HC-05</title>
+  <!-- Tailwind CSS para layout responsivo mobile-first e adaptação ao desktop -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Fonte Inter para leitura clara em telas pequenas e grandes -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      color-scheme: light;
+    }
+
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      background-color: #eef2f6;
+      color: #0f172a;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    /* Animação sutil para indicar execução de gesto pela mão robótica */
+    @keyframes gesturePop {
+      0% {
+        transform: scale(0.92) rotate(-2deg);
+      }
+      60% {
+        transform: scale(1.04) rotate(1.5deg);
+      }
+      100% {
+        transform: scale(1) rotate(0deg);
+      }
+    }
+
+    .animate-gesture {
+      animation: gesturePop 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Pulso do indicador de conexão ativa */
+    @keyframes pulseDot {
+      0%, 100% {
+        opacity: 1;
+        transform: scale(1);
+      }
+      50% {
+        opacity: 0.45;
+        transform: scale(1.25);
+      }
+    }
+
+    .animate-pulse-dot {
+      animation: pulseDot 1.6s infinite ease-in-out;
+    }
+
+    /* Barra de rolagem discreta para o monitor serial */
+    .serial-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+
+    .serial-scroll::-webkit-scrollbar-track {
+      background: #0f172a;
+      border-radius: 9999px;
+    }
+
+    .serial-scroll::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 9999px;
+    }
+
+    .serial-scroll::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-start sm:py-6 px-0 sm:px-4">
+  <!-- Contêiner principal mobile-first: tela cheia no celular e centralizado no PC -->
+  <div
+    id="app-shell"
+    class="w-full max-w-md md:max-w-2xl bg-slate-50 min-h-screen sm:min-h-[820px] sm:max-h-[92vh] sm:rounded-3xl shadow-2xl border border-slate-200/80 flex flex-col overflow-hidden relative"
+  >
+    <!-- ==================== CABEÇALHO HC-05 & MONITOR SERIAL ==================== -->
+    <header class="bg-white border-b border-slate-200 px-4 py-3.5 shrink-0 z-20">
+      <div class="flex items-center justify-between gap-2">
+        <!-- Identidade do aplicativo e módulo Bluetooth -->
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <span class="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-blue-600 text-white font-bold text-base shadow-sm shrink-0">
+              ✋
+            </span>
+            <div class="truncate">
+              <h1 class="text-base sm:text-lg font-bold tracking-tight text-slate-900 truncate">
+                MãoRobô ABC
+              </h1>
+              <p class="text-xs text-slate-500 flex items-center gap-1.5 truncate">
+                <span class="font-semibold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded-md border border-blue-100">
+                  HC-05 SPP
+                </span>
+                <span class="truncate">Controle &amp; Jogos</span>
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <!-- Status da conexão e botão Conectar/Desconectar -->
+        <div class="flex items-center gap-2 shrink-0">
+          <div
+            id="bt-status-pill"
+            class="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200 transition-colors"
+            title="Status da conexão simulada com o HC-05"
+          >
+            <span id="bt-status-dot" class="w-2 h-2 rounded-full bg-slate-400"></span>
+            <span id="bt-status-text">Desconectado</span>
+          </div>
+
+          <button
+            id="btn-toggle-bt"
+            type="button"
+            onclick="toggleBluetooth()"
+            class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-blue-600 hover:bg-blue-700 active:scale-[0.98] text-white shadow-sm transition cursor-pointer"
+          >
+            Conectar
+          </button>
+        </div>
+      </div>
+
+      <!-- Resumo do dispositivo HC-05, último comando e acesso ao log serial -->
+      <div class="mt-2.5 pt-2.5 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div class="flex items-center gap-2 text-slate-600">
+          <span>Dispositivo:</span>
+          <strong class="font-mono text-slate-800 bg-slate-100 px-2 py-0.5 rounded-md">HC-05</strong>
+          <span class="text-slate-400">•</span>
+          <span>Último envio:</span>
+          <strong id="last-command-badge" class="font-mono text-blue-700 bg-blue-50 px-2 py-0.5 rounded-md border border-blue-100">
+            nenhum
+          </strong>
+        </div>
+
+        <button
+          id="btn-toggle-serial"
+          type="button"
+          onclick="toggleSerialDrawer()"
+          class="text-blue-600 hover:text-blue-800 font-semibold flex items-center gap-1 cursor-pointer py-0.5"
+        >
+          <span id="serial-toggle-label">Ver Log Serial</span>
+          <span id="serial-count-badge" class="bg-slate-200 text-slate-700 px-1.5 py-0.2 rounded-full text-[11px] font-mono">
+            0
+          </span>
+        </button>
+      </div>
+
+      <!-- Gaveta retrátil do Monitor Serial e orientação de compatibilidade HC-05 -->
+      <div id="serial-drawer" class="hidden mt-3 space-y-2.5">
+        <div class="bg-slate-900 text-slate-100 rounded-2xl p-3 border border-slate-800">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-[11px] font-semibold uppercase tracking-wider text-emerald-400">
+              Monitor Serial HC-05 (Simulado)
+            </span>
+            <button
+              type="button"
+              onclick="clearSerialLog()"
+              class="text-[11px] text-slate-400 hover:text-white underline cursor-pointer"
+            >
+              Limpar log
+            </button>
+          </div>
+          <div id="serial-log-list" class="serial-scroll max-h-32 overflow-y-auto space-y-1 font-mono text-xs">
+            <div class="text-slate-500 italic">Nenhum comando enviado ainda.</div>
+          </div>
+        </div>
+
+        <!-- Orientação clara sobre simulação web e Bluetooth Clássico (SPP) -->
+        <div class="bg-amber-50/90 border border-amber-200 rounded-2xl p-3 text-xs text-amber-950 leading-relaxed">
+          <p class="font-semibold flex items-center gap-1.5 mb-0.5">
+            <span>ℹ️</span> Aviso de Simulação e Compatibilidade HC-05
+          </p>
+          <p class="text-amber-900/90">
+            Este protótipo <strong>simula</strong> o envio de comandos para a mão robótica. O módulo <strong>HC-05</strong> utiliza <strong>Bluetooth Clássico (SPP)</strong>, que funciona nativamente em aplicativos Android (como o <strong>MIT App Inventor</strong>) e exige app nativo ou ponte serial — navegadores web padrão não acessam Bluetooth Clássico (SPP) diretamente sem ponte.
+          </p>
+        </div>
+      </div>
+    </header>
+
+    <!-- Faixa compacta de aviso sempre visível -->
+    <div class="bg-amber-50/80 border-b border-amber-200/70 px-4 py-1.5 text-[11px] text-amber-900 flex items-center justify-between gap-2 shrink-0">
+      <span class="truncate">
+        <strong>Simulação:</strong> HC-05 usa Bluetooth Clássico (SPP) — ideal em app Android nativo (ex.: MIT App Inventor).
+      </span>
+      <button
+        type="button"
+        onclick="openSerialWithNotice()"
+        class="underline font-semibold text-amber-950 hover:text-black shrink-0 cursor-pointer"
+      >
+        Saiba mais
+      </button>
+    </div>
+
+    <!-- Banner de notificação não-bloqueante -->
+    <div id="toast-banner" class="hidden mx-4 mt-3 px-3.5 py-2.5 rounded-2xl text-xs sm:text-sm font-medium border shadow-sm transition-all shrink-0 z-10"></div>
+
+    <!-- ==================== ÁREA PRINCIPAL DE CONTEÚDO ==================== -->
+    <main id="main-content" class="flex-1 overflow-y-auto px-4 py-4 pb-24 space-y-4">
+      <!-- ==================== ABA 1: TECLADO DIGITAL A–Z ==================== -->
+      <section id="tab-keyboard" class="tab-panel space-y-4">
+        <div class="bg-white rounded-3xl border border-slate-200/90 p-4 shadow-sm">
+          <div class="flex items-center justify-between mb-3">
+            <div>
+              <span class="text-xs font-semibold uppercase tracking-wider text-blue-600">
+                Controle Direto da Mão
+              </span>
+              <h2 class="text-base sm:text-lg font-bold text-slate-900">
+                Teclado Digital A–Z
+              </h2>
+            </div>
+            <span
+              id="keyboard-bt-hint"
+              class="text-xs font-medium px-2.5 py-1 rounded-full bg-amber-100 text-amber-800"
+            >
+              Modo Simulado
+            </span>
+          </div>
+
+          <!-- Painel de estado da mão robótica e sequência enviada -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center bg-slate-50 rounded-2xl p-3.5 border border-slate-200/70">
+            <div class="flex flex-col items-center justify-center bg-white rounded-2xl p-4 border border-slate-200/70 shadow-2xs">
+              <div
+                id="hand-visual-box"
+                class="w-24 h-24 rounded-2xl bg-gradient-to-br from-blue-50 to-indigo-100 border-2 border-blue-200 flex flex-col items-center justify-center relative select-none"
+              >
+                <span id="hand-emoji" class="text-5xl leading-none" aria-hidden="true">✋</span>
+                <span
+                  id="hand-state-badge"
+                  class="mt-1.5 text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded-full bg-slate-800 text-white"
+                >
+                  REPOUSO
+                </span>
+              </div>
+              <p id="hand-gesture-desc" class="mt-2.5 text-xs text-center text-slate-600 font-medium min-h-[2.25rem] flex items-center">
+                Toque em uma letra para enviar o comando ao HC-05.
+              </p>
+            </div>
+
+            <div class="flex flex-col justify-between h-full space-y-3">
+              <div class="flex items-center justify-between bg-white rounded-2xl p-3 border border-slate-200/70">
+                <div>
+                  <span class="text-[11px] font-semibold uppercase text-slate-400 block">
+                    Letra Ativa
+                  </span>
+                  <span id="active-letter-display" class="text-3xl font-extrabold text-slate-900">
+                    —
+                  </span>
+                </div>
+                <div class="text-right">
+                  <span class="text-[11px] font-semibold uppercase text-slate-400 block">
+                    Comando HC-05
+                  </span>
+                  <code id="active-command-display" class="text-sm font-bold text-blue-700 bg-blue-50 px-2.5 py-1 rounded-lg border border-blue-200 inline-block mt-0.5">
+                    "REST"
+                  </code>
+                </div>
+              </div>
+
+              <div class="bg-white rounded-2xl p-3 border border-slate-200/70">
+                <div class="flex items-center justify-between mb-1">
+                  <span class="text-[11px] font-semibold uppercase text-slate-400">
+                    Sequência Enviada
+                  </span>
+                  <span id="typed-length-label" class="text-[11px] text-slate-400 font-mono">
+                    0 carac.
+                  </span>
+                </div>
+                <div
+                  id="typed-sequence-box"
+                  class="min-h-[2rem] font-mono text-sm sm:text-base font-semibold text-slate-800 break-words tracking-wider bg-slate-50 rounded-xl px-2.5 py-1.5 border border-slate-100"
+                >
+                  <span class="text-slate-400 font-sans font-normal text-xs">Nenhuma letra ainda...</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Controles auxiliares de envio: Espaço, Repouso e Limpar -->
+          <div class="grid grid-cols-3 gap-2.5 mt-3">
+            <button
+              type="button"
+              onclick="sendSpaceCommand()"
+              class="py-3 px-3 rounded-2xl font-semibold text-xs sm:text-sm bg-slate-100 hover:bg-slate-200 active:scale-[0.98] text-slate-800 border border-slate-200 transition cursor-pointer flex items-center justify-center gap-1.5"
+            >
+              <span>␣</span>
+              <span>Espaço</span>
+            </button>
+
+            <button
+              type="button"
+              onclick="sendRestCommand()"
+              class="py-3 px-3 rounded-2xl font-semibold text-xs sm:text-sm bg-indigo-50 hover:bg-indigo-100 active:scale-[0.98] text-indigo-800 border border-indigo-200 transition cursor-pointer flex items-center justify-center gap-1.5"
+            >
+              <span>✋</span>
+              <span>Repouso</span>
+            </button>
+
+            <button
+              type="button"
+              onclick="clearKeyboardSequence()"
+              class="py-3 px-3 rounded-2xl font-semibold text-xs sm:text-sm bg-rose-50 hover:bg-rose-100 active:scale-[0.98] text-rose-700 border border-rose-200 transition cursor-pointer flex items-center justify-center gap-1.5"
+            >
+              <span>⌫</span>
+              <span>Limpar</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Teclado A–Z otimizado para toque e teclado físico -->
+        <div class="bg-white rounded-3xl border border-slate-200/90 p-4 shadow-sm">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-sm font-bold text-slate-800">Letras (A a Z)</h3>
+            <span class="text-xs text-slate-500">Dica: também funciona no teclado físico do PC</span>
+          </div>
+
+          <div id="az-keyboard-grid" class="grid grid-cols-5 sm:grid-cols-7 gap-2">
+            <!-- Gerado via JavaScript -->
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ABA 2: JOGO DE LETRAS ==================== -->
+      <section id="tab-letter-game" class="tab-panel hidden space-y-4">
+        <div class="bg-white rounded-3xl border border-slate-200/90 p-4 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span class="text-xs font-semibold uppercase tracking-wider text-emerald-600">
+                Desafio Visual
+              </span>
+              <h2 class="text-base sm:text-lg font-bold text-slate-900">
+                Jogo de Letras
+              </h2>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <div class="bg-emerald-50 border border-emerald-200 rounded-2xl px-3 py-1.5 text-center">
+                <span class="text-[10px] font-bold uppercase text-emerald-700 block">Pontos</span>
+                <span id="letter-game-score" class="text-sm font-extrabold text-emerald-900">0</span>
+              </div>
+              <div class="bg-amber-50 border border-amber-200 rounded-2xl px-3 py-1.5 text-center">
+                <span class="text-[10px] font-bold uppercase text-amber-700 block">Sequência</span>
+                <span id="letter-game-streak" class="text-sm font-extrabold text-amber-900">0 🔥</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Seletor de dificuldade (Fácil, Médio, Difícil) -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-500 mb-1.5">
+              Escolha a dificuldade:
+            </label>
+            <div class="grid grid-cols-3 gap-2 bg-slate-100 p-1.5 rounded-2xl">
+              <button
+                type="button"
+                data-diff="easy"
+                onclick="setLetterGameDifficulty('easy')"
+                class="letter-diff-btn py-2 px-2 rounded-xl text-xs sm:text-sm font-bold bg-white text-blue-700 shadow-xs transition cursor-pointer"
+              >
+                Fácil (3)
+              </button>
+              <button
+                type="button"
+                data-diff="medium"
+                onclick="setLetterGameDifficulty('medium')"
+                class="letter-diff-btn py-2 px-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 transition cursor-pointer"
+              >
+                Médio (5)
+              </button>
+              <button
+                type="button"
+                data-diff="hard"
+                onclick="setLetterGameDifficulty('hard')"
+                class="letter-diff-btn py-2 px-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 transition cursor-pointer"
+              >
+                Difícil (6)
+              </button>
+            </div>
+            <p id="letter-diff-description" class="text-xs text-slate-500 mt-1.5">
+              Fácil: 3 opções com letras bem distintas entre si.
+            </p>
+          </div>
+
+          <!-- Palco do sinal da mão robótica -->
+          <div class="bg-slate-50 rounded-2xl p-4 border border-slate-200/80 flex flex-col items-center text-center">
+            <span class="text-xs font-semibold text-slate-500 mb-2">
+              Observe o sinal executado pela mão robótica:
+            </span>
+
+            <div
+              id="letter-game-hand-box"
+              class="w-28 h-28 rounded-3xl bg-white border-2 border-blue-200 shadow-xs flex flex-col items-center justify-center"
+            >
+              <span id="letter-game-hand-emoji" class="text-6xl leading-none" aria-hidden="true">🤟</span>
+              <span
+                id="letter-game-hand-tag"
+                class="mt-1.5 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-600 text-white"
+              >
+                SINAL ATIVO
+              </span>
+            </div>
+
+            <p id="letter-game-clue" class="mt-2.5 text-xs text-slate-600 font-medium">
+              Postura da mão: configurando gesto...
+            </p>
+
+            <div class="flex flex-wrap items-center justify-center gap-2 mt-3">
+              <button
+                type="button"
+                onclick="replayLetterGameSignal()"
+                class="px-3.5 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 active:scale-[0.98] text-white shadow-xs transition cursor-pointer"
+              >
+                ↻ Repetir sinal
+              </button>
+              <button
+                type="button"
+                onclick="simulateLetterHandMovement()"
+                class="px-3.5 py-2 rounded-xl text-xs font-bold bg-white hover:bg-slate-100 active:scale-[0.98] text-slate-700 border border-slate-300 transition cursor-pointer"
+              >
+                ✋ Simular mão
+              </button>
+            </div>
+          </div>
+
+          <div id="letter-game-feedback" class="hidden rounded-2xl p-3 text-xs sm:text-sm font-semibold border"></div>
+
+          <!-- Opções de resposta -->
+          <div>
+            <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500 mb-2">
+              Qual letra a mão está fazendo?
+            </h3>
+            <div id="letter-game-options" class="grid grid-cols-3 gap-2.5">
+              <!-- Gerado via JavaScript -->
+            </div>
+          </div>
+
+          <div class="pt-1 flex justify-end">
+            <button
+              id="btn-next-letter-round"
+              type="button"
+              onclick="startNewLetterRound()"
+              class="w-full sm:w-auto px-4 py-2.5 rounded-2xl text-xs sm:text-sm font-bold bg-slate-900 hover:bg-slate-800 active:scale-[0.99] text-white transition cursor-pointer"
+            >
+              Nova letra →
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ABA 3: JOGO DE SOLETRAÇÃO ==================== -->
+      <section id="tab-spelling-game" class="tab-panel hidden space-y-4">
+        <div class="bg-white rounded-3xl border border-slate-200/90 p-4 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span class="text-xs font-semibold uppercase tracking-wider text-purple-600">
+                Compreensão em Sequência
+              </span>
+              <h2 class="text-base sm:text-lg font-bold text-slate-900">
+                Jogo de Soletração
+              </h2>
+            </div>
+
+            <div class="flex items-center gap-2">
+              <div class="bg-purple-50 border border-purple-200 rounded-2xl px-3 py-1.5 text-center">
+                <span class="text-[10px] font-bold uppercase text-purple-700 block">Pontos</span>
+                <span id="spelling-game-score" class="text-sm font-extrabold text-purple-900">0</span>
+              </div>
+              <div class="bg-slate-100 border border-slate-200 rounded-2xl px-3 py-1.5 text-center">
+                <span class="text-[10px] font-bold uppercase text-slate-600 block">Acertos</span>
+                <span id="spelling-game-wins" class="text-sm font-extrabold text-slate-900">0</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Dificuldade por extensão da palavra -->
+          <div>
+            <label class="block text-xs font-semibold text-slate-500 mb-1.5">
+              Nível de dificuldade (tamanho das palavras):
+            </label>
+            <div class="grid grid-cols-3 gap-2 bg-slate-100 p-1.5 rounded-2xl">
+              <button
+                type="button"
+                data-sdiff="easy"
+                onclick="setSpellingDifficulty('easy')"
+                class="spelling-diff-btn py-2 px-2 rounded-xl text-xs sm:text-sm font-bold bg-white text-purple-700 shadow-xs transition cursor-pointer"
+              >
+                Fácil (3–4)
+              </button>
+              <button
+                type="button"
+                data-sdiff="medium"
+                onclick="setSpellingDifficulty('medium')"
+                class="spelling-diff-btn py-2 px-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 transition cursor-pointer"
+              >
+                Médio (5–6)
+              </button>
+              <button
+                type="button"
+                data-sdiff="hard"
+                onclick="setSpellingDifficulty('hard')"
+                class="spelling-diff-btn py-2 px-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 transition cursor-pointer"
+              >
+                Difícil (7+)
+              </button>
+            </div>
+          </div>
+
+          <!-- Palco de soletração letra por letra -->
+          <div class="bg-slate-50 rounded-2xl p-4 border border-slate-200/80 space-y-3">
+            <div class="flex flex-col sm:flex-row items-center justify-between gap-3">
+              <div class="flex items-center gap-3.5">
+                <div
+                  id="spelling-hand-box"
+                  class="w-20 h-20 rounded-2xl bg-white border-2 border-purple-200 flex flex-col items-center justify-center shrink-0"
+                >
+                  <span id="spelling-hand-emoji" class="text-4xl leading-none" aria-hidden="true">✋</span>
+                  <span
+                    id="spelling-step-badge"
+                    class="mt-1 text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-purple-600 text-white"
+                  >
+                    PRONTO
+                  </span>
+                </div>
+
+                <div>
+                  <p class="text-xs font-semibold text-slate-500">
+                    Letra atual da soletração:
+                  </p>
+                  <div class="flex items-baseline gap-2 mt-0.5">
+                    <span id="spelling-current-letter" class="text-3xl font-extrabold text-purple-700">
+                      •
+                    </span>
+                    <span id="spelling-progress-text" class="text-xs font-mono text-slate-500">
+                      Passo 0 de 0
+                    </span>
+                  </div>
+                  <p id="spelling-status-label" class="text-xs text-slate-600 mt-0.5">
+                    Toque em "Soletrar palavra" para iniciar.
+                  </p>
+                </div>
+              </div>
+
+              <div class="flex items-center gap-2 w-full sm:w-auto justify-end">
+                <button
+                  id="btn-play-spelling"
+                  type="button"
+                  onclick="playWordSpelling()"
+                  class="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl text-xs sm:text-sm font-bold bg-purple-600 hover:bg-purple-700 active:scale-[0.98] text-white shadow-xs transition cursor-pointer"
+                >
+                  ▶ Soletrar palavra
+                </button>
+                <button
+                  type="button"
+                  onclick="stopWordSpelling()"
+                  class="px-3 py-2.5 rounded-xl text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 transition cursor-pointer"
+                  title="Parar soletração automática"
+                >
+                  Parar
+                </button>
+              </div>
+            </div>
+
+            <!-- Slots visuais das letras -->
+            <div class="pt-2 border-t border-slate-200/70">
+              <div class="flex items-center justify-between text-[11px] text-slate-500 mb-1.5">
+                <span>Progresso da palavra</span>
+                <span id="spelling-word-hint-len" class="font-semibold text-slate-700">0 letras</span>
+              </div>
+              <div id="spelling-slots-container" class="flex flex-wrap gap-1.5">
+                <!-- Gerado via JavaScript -->
+              </div>
+            </div>
+          </div>
+
+          <!-- Formulário de digitação da palavra -->
+          <form id="spelling-form" onsubmit="checkSpellingAnswer(event)" class="space-y-2.5">
+            <label for="spelling-input" class="block text-xs font-bold uppercase tracking-wider text-slate-500">
+              Digite a palavra soletrada:
+            </label>
+            <div class="flex flex-col sm:flex-row gap-2">
+              <input
+                id="spelling-input"
+                type="text"
+                autocomplete="off"
+                autocapitalize="characters"
+                spellcheck="false"
+                placeholder="Ex.: CASA"
+                class="flex-1 px-4 py-3 rounded-2xl border border-slate-300 bg-white text-slate-900 font-bold uppercase tracking-wider text-sm sm:text-base focus:outline-none focus:ring-2 focus:ring-purple-500 focus:border-purple-500"
+              />
+              <button
+                type="submit"
+                class="px-5 py-3 rounded-2xl font-bold text-sm bg-emerald-600 hover:bg-emerald-700 active:scale-[0.98] text-white shadow-xs transition cursor-pointer"
+              >
+                Verificar
+              </button>
+            </div>
+          </form>
+
+          <div id="spelling-feedback" class="hidden rounded-2xl p-3 text-xs sm:text-sm font-semibold border"></div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <button
+              type="button"
+              onclick="revealSpellingHint()"
+              class="text-xs font-semibold text-purple-700 hover:text-purple-900 underline cursor-pointer"
+            >
+              Dica (mostrar 1ª letra)
+            </button>
+            <button
+              type="button"
+              onclick="startNewSpellingRound(true)"
+              class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold bg-slate-900 hover:bg-slate-800 text-white transition cursor-pointer"
+            >
+              Próxima palavra →
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ==================== ABA 4: SINALÁRIO (EXPANSÃO FUTURA) ==================== -->
+      <section id="tab-signary" class="tab-panel hidden space-y-4">
+        <div class="bg-white rounded-3xl border border-slate-200/90 p-4 shadow-sm space-y-4">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <span class="inline-block text-[11px] font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-indigo-100 text-indigo-700 mb-1">
+                Em Breve • Estrutura Pronta
+              </span>
+              <h2 class="text-base sm:text-lg font-bold text-slate-900">
+                Sinalário do Abecedário (A–Z)
+              </h2>
+              <p class="text-xs text-slate-600 mt-0.5">
+                Espaço preparado para você adicionar futuramente fotos, ilustrações ou descrições dos sinais da sua mão robótica.
+              </p>
+            </div>
+          </div>
+
+          <div id="signary-detail-card" class="bg-slate-50 rounded-2xl p-4 border border-slate-200/80">
+            <div class="flex flex-col sm:flex-row gap-4 items-center">
+              <div class="w-28 h-28 rounded-2xl border-2 border-dashed border-indigo-300 bg-indigo-50/60 flex flex-col items-center justify-center text-center p-2 shrink-0">
+                <span id="signary-detail-emoji" class="text-3xl mb-1" aria-hidden="true">✋</span>
+                <span class="text-[10px] font-bold uppercase text-indigo-700">
+                  Espaço p/ Foto/Sinal
+                </span>
+              </div>
+
+              <div class="flex-1 text-center sm:text-left space-y-1.5">
+                <div class="flex items-center justify-center sm:justify-start gap-2">
+                  <span id="signary-detail-letter" class="text-2xl font-extrabold text-slate-900">
+                    Letra A
+                  </span>
+                  <span class="text-xs font-mono bg-white border border-slate-200 px-2 py-0.5 rounded-md text-slate-600">
+                    Comando: <strong id="signary-detail-cmd">"A"</strong>
+                  </span>
+                </div>
+
+                <p id="signary-detail-placeholder" class="text-xs text-slate-600">
+                  <em>Em breve:</em> adicione aqui a imagem da mão robótica executando a letra <strong>A</strong> e as posições dos dedos/servos.
+                </p>
+
+                <div class="pt-1 flex flex-wrap items-center justify-center sm:justify-start gap-2">
+                  <button
+                    type="button"
+                    onclick="sendSignaryLetterToHand()"
+                    class="px-3.5 py-2 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-700 active:scale-[0.98] text-white transition cursor-pointer"
+                  >
+                    ✋ Enviar letra para a mão
+                  </button>
+                  <button
+                    type="button"
+                    onclick="goToKeyboardWithLetter()"
+                    class="px-3 py-2 rounded-xl text-xs font-semibold bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 transition cursor-pointer"
+                  >
+                    Abrir no Teclado
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="text-xs font-bold uppercase tracking-wider text-slate-500">
+                Catálogo A–Z (Clique para inspecionar)
+              </h3>
+              <span class="text-[11px] text-slate-400">26 letras</span>
+            </div>
+
+            <div id="signary-grid" class="grid grid-cols-3 xs:grid-cols-4 sm:grid-cols-5 gap-2">
+              <!-- Gerado via JavaScript -->
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- ==================== BARRA DE NAVEGAÇÃO INFERIOR ==================== -->
+    <nav
+      aria-label="Navegação principal"
+      class="bg-white/95 backdrop-blur border-t border-slate-200 px-2 py-1.5 flex items-center justify-around shrink-0 z-20"
+    >
+      <button
+        type="button"
+        data-tab="keyboard"
+        onclick="switchTab('keyboard')"
+        class="nav-tab-btn flex-1 flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl text-blue-700 bg-blue-50/90 font-bold transition cursor-pointer"
+      >
+        <span class="text-lg leading-none" aria-hidden="true">⌨️</span>
+        <span class="text-[11px] mt-1">Teclado</span>
+      </button>
+
+      <button
+        type="button"
+        data-tab="letter-game"
+        onclick="switchTab('letter-game')"
+        class="nav-tab-btn flex-1 flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl text-slate-500 hover:text-slate-800 hover:bg-slate-50 font-semibold transition cursor-pointer"
+      >
+        <span class="text-lg leading-none" aria-hidden="true">🔤</span>
+        <span class="text-[11px] mt-1">Jogo Letras</span>
+      </button>
+
+      <button
+        type="button"
+        data-tab="spelling-game"
+        onclick="switchTab('spelling-game')"
+        class="nav-tab-btn flex-1 flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl text-slate-500 hover:text-slate-800 hover:bg-slate-50 font-semibold transition cursor-pointer"
+      >
+        <span class="text-lg leading-none" aria-hidden="true">✍️</span>
+        <span class="text-[11px] mt-1">Soletrar</span>
+      </button>
+
+      <button
+        type="button"
+        data-tab="signary"
+        onclick="switchTab('signary')"
+        class="nav-tab-btn flex-1 flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl text-slate-500 hover:text-slate-800 hover:bg-slate-50 font-semibold transition cursor-pointer"
+      >
+        <span class="text-lg leading-none" aria-hidden="true">📖</span>
+        <span class="text-[11px] mt-1">Sinalário</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- ==================== LÓGICA DO APLICATIVO ==================== -->
+  <script>
+    // Alfabeto completo de A a Z
+    const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('');
+
+    // Perfis ilustrativos de postura da mão para simulação visual
+    const GESTURE_PROFILES = {
+      A: { emoji: '✊', pose: 'Punho fechado com polegar ao lado' },
+      B: { emoji: '🖐️', pose: 'Quatro dedos estendidos e unidos, polegar dobrado' },
+      C: { emoji: '🤏', pose: 'Dedos curvados formando arco em C' },
+      D: { emoji: '☝️', pose: 'Indicador apontando para cima, demais dedos tocando polegar' },
+      E: { emoji: '✊', pose: 'Dedos flexionados sobre a palma em postura compacta' },
+      F: { emoji: '👌', pose: 'Indicador e polegar unidos, três dedos estendidos' },
+      G: { emoji: '👉', pose: 'Indicador e polegar paralelos apontando para o lado' },
+      H: { emoji: '✌️', pose: 'Indicador e médio estendidos na horizontal' },
+      I: { emoji: '🤙', pose: 'Mindinho estendido para cima, demais recolhidos' },
+      J: { emoji: '🤙', pose: 'Traço em J com o dedo mindinho' },
+      K: { emoji: '✌️', pose: 'Indicador para cima e médio inclinado com polegar ao centro' },
+      L: { emoji: '👆', pose: 'Indicador para cima e polegar aberto formando ângulo em L' },
+      M: { emoji: '✊', pose: 'Três dedos dobrados sobre o polegar' },
+      N: { emoji: '✊', pose: 'Dois dedos dobrados sobre o polegar' },
+      O: { emoji: '👌', pose: 'Pontas dos dedos unidas ao polegar formando anel' },
+      P: { emoji: '👇', pose: 'Indicador e polegar voltados para baixo' },
+      Q: { emoji: '👇', pose: 'Indicador e polegar apontando para baixo e para fora' },
+      R: { emoji: '🤞', pose: 'Indicador e dedo médio cruzados' },
+      S: { emoji: '✊', pose: 'Mão fechada com polegar cruzado na frente dos dedos' },
+      T: { emoji: '✊', pose: 'Polegar encaixado entre indicador e dedo médio' },
+      U: { emoji: '✌️', pose: 'Indicador e médio estendidos e unidos' },
+      V: { emoji: '✌️', pose: 'Indicador e médio estendidos e afastados em V' },
+      W: { emoji: '🖖', pose: 'Três dedos médios estendidos e afastados em W' },
+      X: { emoji: '☝️', pose: 'Indicador curvado em formato de gancho' },
+      Y: { emoji: '🤙', pose: 'Polegar e mindinho estendidos, dedos centrais recolhidos' },
+      Z: { emoji: '☝️', pose: 'Traço em Z no ar com o dedo indicador' }
+    };
+
+    // Letras semelhantes usadas como distratores no nível Difícil do Jogo de Letras
+    const SIMILAR_GROUPS = {
+      A: ['E', 'S', 'M', 'N', 'T', 'O'],
+      B: ['D', 'P', 'R', 'U', 'H', 'V'],
+      C: ['O', 'G', 'Q', 'D', 'E', 'U'],
+      D: ['B', 'P', 'R', 'L', 'X', 'T'],
+      E: ['A', 'S', 'O', 'M', 'N', 'C'],
+      F: ['O', 'P', 'Q', 'T', 'D', 'V'],
+      G: ['Q', 'C', 'H', 'L', 'P', 'K'],
+      H: ['U', 'N', 'M', 'K', 'R', 'V'],
+      I: ['J', 'Y', 'L', 'E', 'T', 'U'],
+      J: ['I', 'Y', 'G', 'Z', 'L', 'U'],
+      K: ['H', 'R', 'V', 'Q', 'P', 'X'],
+      L: ['D', 'G', 'I', 'T', 'V', 'J'],
+      M: ['N', 'W', 'A', 'E', 'H', 'S'],
+      N: ['M', 'H', 'U', 'A', 'R', 'V'],
+      O: ['C', 'Q', 'A', 'E', 'D', 'F'],
+      P: ['Q', 'B', 'D', 'R', 'G', 'K'],
+      Q: ['P', 'G', 'O', 'K', 'D', 'C'],
+      R: ['P', 'B', 'D', 'H', 'K', 'N'],
+      S: ['A', 'E', 'Z', 'M', 'N', 'T'],
+      T: ['D', 'L', 'A', 'F', 'N', 'S'],
+      U: ['V', 'W', 'H', 'N', 'Y', 'O'],
+      V: ['W', 'U', 'Y', 'K', 'R', 'L'],
+      W: ['M', 'V', 'U', 'Y', 'B', 'K'],
+      X: ['K', 'D', 'R', 'Z', 'C', 'T'],
+      Y: ['I', 'J', 'V', 'W', 'U', 'G'],
+      Z: ['S', 'X', 'C', 'J', 'E', 'G']
+    };
+
+    // Palavras agrupadas por dificuldade para o Jogo de Soletração
+    const SPELLING_WORDS = {
+      easy: ['SOL', 'LUA', 'MAR', 'CASA', 'BOLA', 'MAOS', 'VIDA', 'AMOR', 'ROBO'],
+      medium: ['FALAR', 'MUNDO', 'SINAL', 'LETRA', 'PLANO', 'DEDOS', 'SORRIR', 'UNIAO'],
+      hard: ['ALFABETO', 'ROBOTICA', 'BLUETOOTH', 'MOVIMENTO', 'APRENDER', 'COMUNICAR', 'SOLETRA']
+    };
+
+    // Estado central da aplicação
+    const state = {
+      activeTab: 'keyboard',
+      btConnected: false,
+      serialLogs: [],
+      lastCommand: null,
+
+      currentLetter: null,
+      typedSequence: '',
+
+      letterDifficulty: 'easy',
+      letterTarget: null,
+      letterOptions: [],
+      letterAnswered: false,
+      letterScore: 0,
+      letterStreak: 0,
+
+      spellingDifficulty: 'easy',
+      spellingWord: '',
+      spellingScore: 0,
+      spellingWins: 0,
+      spellingTimerId: null,
+      spellingIsPlaying: false,
+      spellingHintIndex: -1,
+
+      signarySelectedLetter: 'A'
+    };
+
+    // Inicializa telas, jogos e ouvintes de teclado
+    document.addEventListener('DOMContentLoaded', () => {
+      try {
+        renderKeyboardGrid();
+        renderSignaryGrid();
+        updateSignaryDetail('A');
+        startNewLetterRound();
+        startNewSpellingRound(false);
+        updateBluetoothUI();
+        attachPhysicalKeyboardListener();
+      } catch (err) {
+        showToast('Erro ao inicializar o app: ' + err.message, 'error');
+      }
+    });
+
+    // ==================== BLUETOOTH HC-05 & MONITOR SERIAL ====================
+    function toggleBluetooth() {
+      state.btConnected = !state.btConnected;
+      updateBluetoothUI();
+
+      if (state.btConnected) {
+        appendSerialLog('SYS', 'CONECTADO AO HC-05 (SPP / 9600 bps)');
+        showToast('Conectado ao módulo HC-05 (simulação). Pronto para enviar comandos!', 'success');
+      } else {
+        appendSerialLog('SYS', 'DESCONECTADO DO HC-05');
+        showToast('Desconectado do HC-05. Os comandos continuam registrados no log simulado.', 'info');
+      }
+    }
+
+    function updateBluetoothUI() {
+      const pill = document.getElementById('bt-status-pill');
+      const dot = document.getElementById('bt-status-dot');
+      const text = document.getElementById('bt-status-text');
+      const btn = document.getElementById('btn-toggle-bt');
+      const kbHint = document.getElementById('keyboard-bt-hint');
+
+      if (state.btConnected) {
+        pill.className = 'hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 transition-colors';
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-500 animate-pulse-dot';
+        text.textContent = 'HC-05 Conectado';
+        btn.textContent = 'Desconectar';
+        btn.className = 'px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-200 hover:bg-slate-300 active:scale-[0.98] text-slate-800 transition cursor-pointer';
+        kbHint.textContent = 'HC-05 Conectado (Simulado)';
+        kbHint.className = 'text-xs font-medium px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800';
+      } else {
+        pill.className = 'hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200 transition-colors';
+        dot.className = 'w-2 h-2 rounded-full bg-slate-400';
+        text.textContent = 'Desconectado';
+        btn.textContent = 'Conectar';
+        btn.className = 'px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-blue-600 hover:bg-blue-700 active:scale-[0.98] text-white shadow-sm transition cursor-pointer';
+        kbHint.textContent = 'Modo Simulado';
+        kbHint.className = 'text-xs font-medium px-2.5 py-1 rounded-full bg-amber-100 text-amber-800';
+      }
+    }
+
+    function sendCommandToHC05(rawCommand, sourceLabel = 'TECLADO') {
+      const now = new Date();
+      const timeStr = now.toTimeString().split(' ')[0];
+      state.lastCommand = rawCommand;
+      document.getElementById('last-command-badge').textContent = `"${rawCommand}"`;
+      appendSerialLog(sourceLabel, `TX -> HC-05: "${rawCommand}"`, timeStr);
+    }
+
+    function appendSerialLog(tag, message, customTime = null) {
+      const time = customTime || new Date().toTimeString().split(' ')[0];
+      state.serialLogs.unshift({ time, tag, message });
+      if (state.serialLogs.length > 60) {
+        state.serialLogs.pop();
+      }
+      renderSerialLog();
+    }
+
+    function renderSerialLog() {
+      const container = document.getElementById('serial-log-list');
+      const countBadge = document.getElementById('serial-count-badge');
+      countBadge.textContent = String(state.serialLogs.length);
+
+      if (state.serialLogs.length === 0) {
+        container.innerHTML = '<div class="text-slate-500 italic">Nenhum comando enviado ainda.</div>';
+        return;
+      }
+
+      container.innerHTML = state.serialLogs
+        .map((item) => {
+          const isSys = item.tag === 'SYS';
+          const tagColor = isSys ? 'text-amber-400' : 'text-cyan-400';
+          return `
+            <div class="flex items-start gap-2 py-0.5 border-b border-slate-800/80 last:border-b-0">
+              <span class="text-slate-500 shrink-0">[${item.time}]</span>
+              <span class="${tagColor} font-bold shrink-0">${escapeHtml(item.tag)}</span>
+              <span class="text-slate-200 break-all">${escapeHtml(item.message)}</span>
+            </div>
+          `;
+        })
+        .join('');
+    }
+
+    function clearSerialLog() {
+      state.serialLogs = [];
+      renderSerialLog();
+    }
+
+    function toggleSerialDrawer() {
+      const drawer = document.getElementById('serial-drawer');
+      const label = document.getElementById('serial-toggle-label');
+      const isHidden = drawer.classList.contains('hidden');
+
+      if (isHidden) {
+        drawer.classList.remove('hidden');
+        label.textContent = 'Ocultar Log';
+      } else {
+        drawer.classList.add('hidden');
+        label.textContent = 'Ver Log Serial';
+      }
+    }
+
+    function openSerialWithNotice() {
+      const drawer = document.getElementById('serial-drawer');
+      const label = document.getElementById('serial-toggle-label');
+      drawer.classList.remove('hidden');
+      label.textContent = 'Ocultar Log';
+      drawer.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+
+    // ==================== NAVEGAÇÃO ENTRE ABAS ====================
+    function switchTab(tabId) {
+      if (tabId !== 'spelling-game') {
+        stopWordSpelling();
+      }
+
+      state.activeTab = tabId;
+
+      document.querySelectorAll('.tab-panel').forEach((panel) => {
+        panel.classList.add('hidden');
+      });
+      const activePanel = document.getElementById(`tab-${tabId}`);
+      if (activePanel) {
+        activePanel.classList.remove('hidden');
+      }
+
+      document.querySelectorAll('.nav-tab-btn').forEach((btn) => {
+        const isCurrent = btn.getAttribute('data-tab') === tabId;
+        if (isCurrent) {
+          btn.className = 'nav-tab-btn flex-1 flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl text-blue-700 bg-blue-50/90 font-bold transition cursor-pointer';
+        } else {
+          btn.className = 'nav-tab-btn flex-1 flex flex-col items-center justify-center py-1.5 px-1 rounded-2xl text-slate-500 hover:text-slate-800 hover:bg-slate-50 font-semibold transition cursor-pointer';
+        }
+      });
+
+      document.getElementById('main-content').scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    // ==================== TECLADO DIGITAL A–Z ====================
+    function renderKeyboardGrid() {
+      const grid = document.getElementById('az-keyboard-grid');
+      grid.innerHTML = ALPHABET.map(
+        (letter) => `
+          <button
+            type="button"
+            id="key-btn-${letter}"
+            onclick="handleKeyboardLetter('${letter}')"
+            class="key-btn py-3.5 sm:py-3 rounded-2xl font-extrabold text-base sm:text-lg bg-slate-100 hover:bg-blue-600 hover:text-white active:scale-95 text-slate-800 border border-slate-200/90 shadow-2xs transition cursor-pointer select-none"
+          >
+            ${letter}
+          </button>
+        `
+      ).join('');
+    }
+
+    function handleKeyboardLetter(letter) {
+      const upper = String(letter).toUpperCase();
+      if (!GESTURE_PROFILES[upper]) return;
+
+      state.currentLetter = upper;
+      state.typedSequence += upper;
+
+      updateKeyboardDisplay(upper, `"${upper}"`, 'EXECUTANDO', GESTURE_PROFILES[upper].pose);
+      highlightActiveKey(upper);
+      sendCommandToHC05(upper, 'TECLADO');
+    }
+
+    function sendSpaceCommand() {
+      state.currentLetter = 'ESPAÇO';
+      state.typedSequence += ' ';
+      updateKeyboardDisplay('␣', '"SPACE"', 'ESPAÇO', 'Pausa breve entre palavras na mão robótica.');
+      highlightActiveKey(null);
+      sendCommandToHC05('SPACE', 'TECLADO');
+    }
+
+    function sendRestCommand() {
+      state.currentLetter = 'REPOUSO';
+      updateKeyboardDisplay('✋', '"REST"', 'REPOUSO', 'Mão retornando à posição neutra de repouso.');
+      highlightActiveKey(null);
+      sendCommandToHC05('REST', 'TECLADO');
+    }
+
+    function clearKeyboardSequence() {
+      state.typedSequence = '';
+      state.currentLetter = null;
+      updateKeyboardDisplay('—', '"REST"', 'REPOUSO', 'Sequência limpa. Toque em uma letra para enviar ao HC-05.');
+      highlightActiveKey(null);
+      appendSerialLog('TECLADO', 'Sequência na tela limpa pelo usuário');
+    }
+
+    function updateKeyboardDisplay(symbolOrLetter, cmdText, badgeText, description) {
+      const letterEl = document.getElementById('active-letter-display');
+      const cmdEl = document.getElementById('active-command-display');
+      const emojiEl = document.getElementById('hand-emoji');
+      const badgeEl = document.getElementById('hand-state-badge');
+      const descEl = document.getElementById('hand-gesture-desc');
+      const boxEl = document.getElementById('hand-visual-box');
+      const seqBox = document.getElementById('typed-sequence-box');
+      const lenLabel = document.getElementById('typed-length-label');
+
+      letterEl.textContent = symbolOrLetter;
+      cmdEl.textContent = cmdText;
+      badgeEl.textContent = badgeText;
+      descEl.textContent = description;
+
+      if (GESTURE_PROFILES[symbolOrLetter]) {
+        emojiEl.textContent = GESTURE_PROFILES[symbolOrLetter].emoji;
+      } else if (symbolOrLetter === '␣') {
+        emojiEl.textContent = '🖐️';
+      } else {
+        emojiEl.textContent = '✋';
+      }
+
+      boxEl.classList.remove('animate-gesture');
+      void boxEl.offsetWidth;
+      boxEl.classList.add('animate-gesture');
+
+      if (state.typedSequence.length === 0) {
+        seqBox.innerHTML = '<span class="text-slate-400 font-sans font-normal text-xs">Nenhuma letra ainda...</span>';
+        lenLabel.textContent = '0 carac.';
+      } else {
+        seqBox.textContent = state.typedSequence;
+        lenLabel.textContent = `${state.typedSequence.length} ${state.typedSequence.length === 1 ? 'carac.' : 'carac.'}`;
+      }
+    }
+
+    function highlightActiveKey(letter) {
+      document.querySelectorAll('.key-btn').forEach((btn) => {
+        btn.classList.remove('ring-2', 'ring-blue-600', 'bg-blue-600', 'text-white');
+        btn.classList.add('bg-slate-100', 'text-slate-800');
+      });
+
+      if (letter) {
+        const activeBtn = document.getElementById(`key-btn-${letter}`);
+        if (activeBtn) {
+          activeBtn.classList.remove('bg-slate-100', 'text-slate-800');
+          activeBtn.classList.add('ring-2', 'ring-blue-600', 'bg-blue-600', 'text-white');
+        }
+      }
+    }
+
+    function attachPhysicalKeyboardListener() {
+      document.addEventListener('keydown', (event) => {
+        const tag = document.activeElement ? document.activeElement.tagName : '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+        if (state.activeTab !== 'keyboard') return;
+
+        const key = event.key.toUpperCase();
+        if (/^[A-Z]$/.test(key) && !event.ctrlKey && !event.metaKey && !event.altKey) {
+          event.preventDefault();
+          handleKeyboardLetter(key);
+        } else if (event.code === 'Space') {
+          event.preventDefault();
+          sendSpaceCommand();
+        }
+      });
+    }
+
+    // ==================== JOGO DE LETRAS ====================
+    function setLetterGameDifficulty(diff) {
+      state.letterDifficulty = diff;
+
+      document.querySelectorAll('.letter-diff-btn').forEach((btn) => {
+        const isSelected = btn.getAttribute('data-diff') === diff;
+        if (isSelected) {
+          btn.className = 'letter-diff-btn py-2 px-2 rounded-xl text-xs sm:text-sm font-bold bg-white text-blue-700 shadow-xs transition cursor-pointer';
+        } else {
+          btn.className = 'letter-diff-btn py-2 px-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 transition cursor-pointer';
+        }
+      });
+
+      const descMap = {
+        easy: 'Fácil: 3 opções com letras bem distintas entre si.',
+        medium: 'Médio: 5 opções variadas para ampliar a atenção.',
+        hard: 'Difícil: 6 opções com letras visualmente ou foneticamente próximas.'
+      };
+      document.getElementById('letter-diff-description').textContent = descMap[diff];
+
+      startNewLetterRound();
+    }
+
+    function startNewLetterRound() {
+      state.letterAnswered = false;
+      hideFeedback('letter-game-feedback');
+
+      const target = ALPHABET[Math.floor(Math.random() * ALPHABET.length)];
+      state.letterTarget = target;
+
+      const optionCount = state.letterDifficulty === 'easy' ? 3 : state.letterDifficulty === 'medium' ? 5 : 6;
+      const options = new Set([target]);
+
+      if (state.letterDifficulty === 'hard') {
+        const similarPool = shuffleArray([...(SIMILAR_GROUPS[target] || [])]);
+        for (const candidate of similarPool) {
+          if (options.size >= optionCount) break;
+          options.add(candidate);
+        }
+      }
+
+      while (options.size < optionCount) {
+        const randomLetter = ALPHABET[Math.floor(Math.random() * ALPHABET.length)];
+        options.add(randomLetter);
+      }
+
+      state.letterOptions = shuffleArray(Array.from(options));
+      renderLetterGameHand(target);
+      renderLetterGameOptions();
+      sendCommandToHC05(target, 'JOGO-LETRA');
+    }
+
+    function replayLetterGameSignal() {
+      if (!state.letterTarget) return;
+      renderLetterGameHand(state.letterTarget);
+      sendCommandToHC05(state.letterTarget, 'JOGO-LETRA');
+      showToast('Sinal da letra reenviado para a mão robótica!', 'info');
+    }
+
+    function simulateLetterHandMovement() {
+      if (!state.letterTarget) return;
+      renderLetterGameHand(state.letterTarget);
+      appendSerialLog('SIM-MAO', `Movendo servos para sinal da letra "${state.letterTarget}"`);
+    }
+
+    function renderLetterGameHand(letter) {
+      const profile = GESTURE_PROFILES[letter] || { emoji: '✋', pose: 'Gesto do abecedário' };
+      const box = document.getElementById('letter-game-hand-box');
+      document.getElementById('letter-game-hand-emoji').textContent = profile.emoji;
+      document.getElementById('letter-game-clue').textContent = `Postura simulada: ${profile.pose}`;
+
+      box.classList.remove('animate-gesture');
+      void box.offsetWidth;
+      box.classList.add('animate-gesture');
+    }
+
+    function renderLetterGameOptions() {
+      const container = document.getElementById('letter-game-options');
+      const colsClass =
+        state.letterOptions.length === 3
+          ? 'grid-cols-3'
+          : state.letterOptions.length === 5
+          ? 'grid-cols-5'
+          : 'grid-cols-3 sm:grid-cols-6';
+
+      container.className = `grid ${colsClass} gap-2.5`;
+
+      container.innerHTML = state.letterOptions
+        .map(
+          (opt) => `
+            <button
+              type="button"
+              id="letter-opt-${opt}"
+              onclick="selectLetterOption('${opt}')"
+              class="letter-opt-btn py-4 rounded-2xl font-extrabold text-xl bg-slate-100 hover:bg-blue-50 active:scale-95 text-slate-800 border-2 border-slate-200 transition cursor-pointer select-none"
+            >
+              ${opt}
+            </button>
+          `
+        )
+        .join('');
+    }
+
+    function selectLetterOption(chosen) {
+      if (state.letterAnswered) return;
+      state.letterAnswered = true;
+
+      const isCorrect = chosen === state.letterTarget;
+      const pointsByDiff = { easy: 10, medium: 20, hard: 30 };
+      const gain = pointsByDiff[state.letterDifficulty] || 10;
+
+      document.querySelectorAll('.letter-opt-btn').forEach((btn) => {
+        btn.disabled = true;
+        btn.classList.add('opacity-75', 'cursor-default');
+      });
+
+      const chosenBtn = document.getElementById(`letter-opt-${chosen}`);
+      const targetBtn = document.getElementById(`letter-opt-${state.letterTarget}`);
+
+      if (isCorrect) {
+        state.letterScore += gain;
+        state.letterStreak += 1;
+        if (chosenBtn) {
+          chosenBtn.className = 'letter-opt-btn py-4 rounded-2xl font-extrabold text-xl bg-emerald-500 text-white border-2 border-emerald-600 shadow-xs';
+        }
+        showGameFeedback(
+          'letter-game-feedback',
+          `Muito bem! A mão fez a letra ${state.letterTarget}. (+${gain} pontos)`,
+          true
+        );
+      } else {
+        state.letterStreak = 0;
+        if (chosenBtn) {
+          chosenBtn.className = 'letter-opt-btn py-4 rounded-2xl font-extrabold text-xl bg-rose-500 text-white border-2 border-rose-600';
+        }
+        if (targetBtn) {
+          targetBtn.className = 'letter-opt-btn py-4 rounded-2xl font-extrabold text-xl bg-emerald-100 text-emerald-900 border-2 border-emerald-500';
+        }
+        showGameFeedback(
+          'letter-game-feedback',
+          `Quase! Você escolheu ${chosen}, mas a letra feita pela mão foi ${state.letterTarget}.`,
+          false
+        );
+      }
+
+      document.getElementById('letter-game-score').textContent = String(state.letterScore);
+      document.getElementById('letter-game-streak').textContent = `${state.letterStreak} 🔥`;
+    }
+
+    // ==================== JOGO DE SOLETRAÇÃO ====================
+    function setSpellingDifficulty(diff) {
+      stopWordSpelling();
+      state.spellingDifficulty = diff;
+
+      document.querySelectorAll('.spelling-diff-btn').forEach((btn) => {
+        const isSelected = btn.getAttribute('data-sdiff') === diff;
+        if (isSelected) {
+          btn.className = 'spelling-diff-btn py-2 px-2 rounded-xl text-xs sm:text-sm font-bold bg-white text-purple-700 shadow-xs transition cursor-pointer';
+        } else {
+          btn.className = 'spelling-diff-btn py-2 px-2 rounded-xl text-xs sm:text-sm font-semibold text-slate-600 hover:text-slate-900 transition cursor-pointer';
+        }
+      });
+
+      startNewSpellingRound(true);
+    }
+
+    function startNewSpellingRound(autoPlay = false) {
+      stopWordSpelling();
+      hideFeedback('spelling-feedback');
+      state.spellingHintIndex = -1;
+
+      const pool = SPELLING_WORDS[state.spellingDifficulty] || SPELLING_WORDS.easy;
+      let nextWord = pool[Math.floor(Math.random() * pool.length)];
+      if (pool.length > 1 && nextWord === state.spellingWord) {
+        nextWord = pool[(pool.indexOf(nextWord) + 1) % pool.length];
+      }
+      state.spellingWord = nextWord;
+
+      document.getElementById('spelling-input').value = '';
+      document.getElementById('spelling-current-letter').textContent = '•';
+      document.getElementById('spelling-progress-text').textContent = `Passo 0 de ${nextWord.length}`;
+      document.getElementById('spelling-status-label').textContent = 'Toque em "Soletrar palavra" para ver os sinais em sequência.';
+      document.getElementById('spelling-word-hint-len').textContent = `${nextWord.length} letras`;
+      document.getElementById('spelling-hand-emoji').textContent = '✋';
+      document.getElementById('spelling-step-badge').textContent = 'PRONTO';
+
+      renderSpellingSlots(-1);
+
+      if (autoPlay) {
+        playWordSpelling();
+      }
+    }
+
+    function renderSpellingSlots(activeIndex) {
+      const container = document.getElementById('spelling-slots-container');
+      const letters = state.spellingWord.split('');
+
+      container.innerHTML = letters
+        .map((ch, idx) => {
+          const isCurrent = idx === activeIndex;
+          const isHint = idx <= state.spellingHintIndex;
+          const displayChar = isCurrent ? ch : isHint ? ch : '?';
+          const classes = isCurrent
+            ? 'w-8 h-9 rounded-xl bg-purple-600 text-white font-extrabold text-sm flex items-center justify-center border border-purple-700 scale-105 transition'
+            : isHint
+            ? 'w-8 h-9 rounded-xl bg-amber-100 text-amber-900 font-extrabold text-sm flex items-center justify-center border border-amber-300'
+            : 'w-8 h-9 rounded-xl bg-white text-slate-400 font-bold text-sm flex items-center justify-center border border-slate-200';
+
+          return `<span class="${classes}">${escapeHtml(displayChar)}</span>`;
+        })
+        .join('');
+    }
+
+    function playWordSpelling() {
+      if (!state.spellingWord) return;
+      stopWordSpelling();
+
+      const letters = state.spellingWord.split('');
+      state.spellingIsPlaying = true;
+      let index = 0;
+
+      document.getElementById('spelling-status-label').textContent = 'Soletrando letra por letra via HC-05...';
+      appendSerialLog('SOLETRAR', `Iniciando soletração (${letters.length} letras)`);
+
+      const stepFn = () => {
+        if (!state.spellingIsPlaying || index >= letters.length) {
+          stopWordSpelling();
+          document.getElementById('spelling-current-letter').textContent = '✓';
+          document.getElementById('spelling-step-badge').textContent = 'FIM';
+          document.getElementById('spelling-status-label').textContent = 'Soletração concluída! Agora digite a palavra completa.';
+          renderSpellingSlots(-1);
+          return;
+        }
+
+        const currentChar = letters[index];
+        const profile = GESTURE_PROFILES[currentChar] || { emoji: '✋' };
+        const handBox = document.getElementById('spelling-hand-box');
+
+        document.getElementById('spelling-current-letter').textContent = currentChar;
+        document.getElementById('spelling-progress-text').textContent = `Passo ${index + 1} de ${letters.length}`;
+        document.getElementById('spelling-step-badge').textContent = `LETRA ${index + 1}`;
+        document.getElementById('spelling-hand-emoji').textContent = profile.emoji;
+
+        handBox.classList.remove('animate-gesture');
+        void handBox.offsetWidth;
+        handBox.classList.add('animate-gesture');
+
+        renderSpellingSlots(index);
+        sendCommandToHC05(currentChar, 'SOLETRAR');
+
+        index += 1;
+        state.spellingTimerId = setTimeout(stepFn, 950);
+      };
+
+      stepFn();
+    }
+
+    function stopWordSpelling() {
+      state.spellingIsPlaying = false;
+      if (state.spellingTimerId) {
+        clearTimeout(state.spellingTimerId);
+        state.spellingTimerId = null;
+      }
+    }
+
+    function revealSpellingHint() {
+      if (!state.spellingWord) return;
+      if (state.spellingHintIndex < state.spellingWord.length - 1) {
+        state.spellingHintIndex += 1;
+        renderSpellingSlots(-1);
+        showToast(`Dica revelada: ${state.spellingWord.slice(0, state.spellingHintIndex + 1)}...`, 'info');
+      } else {
+        showToast('Todas as letras de dica já foram exibidas.', 'info');
+      }
+    }
+
+    function checkSpellingAnswer(event) {
+      event.preventDefault();
+      const inputEl = document.getElementById('spelling-input');
+      const guess = normalizeWord(inputEl.value);
+      const target = normalizeWord(state.spellingWord);
+
+      if (!guess) {
+        showGameFeedback('spelling-feedback', 'Digite uma palavra antes de verificar.', false);
+        return;
+      }
+
+      stopWordSpelling();
+
+      if (guess === target) {
+        const pointsByDiff = { easy: 25, medium: 45, hard: 70 };
+        const gained = pointsByDiff[state.spellingDifficulty] || 25;
+        state.spellingScore += gained;
+        state.spellingWins += 1;
+
+        document.getElementById('spelling-game-score').textContent = String(state.spellingScore);
+        document.getElementById('spelling-game-wins').textContent = String(state.spellingWins);
+
+        state.spellingHintIndex = target.length - 1;
+        renderSpellingSlots(-1);
+
+        showGameFeedback(
+          'spelling-feedback',
+          `Excelente! A palavra era ${state.spellingWord}. (+${gained} pontos)`,
+          true
+        );
+      } else {
+        showGameFeedback(
+          'spelling-feedback',
+          `Não foi dessa vez! Você digitou "${guess}". Tente novamente ou clique em "Soletrar palavra".`,
+          false
+        );
+      }
+    }
+
+    // ==================== SINALÁRIO (ESTRUTURA PREPARADA) ====================
+    function renderSignaryGrid() {
+      const grid = document.getElementById('signary-grid');
+      grid.innerHTML = ALPHABET.map((letter) => {
+        const profile = GESTURE_PROFILES[letter] || { emoji: '✋' };
+        return `
+          <button
+            type="button"
+            id="signary-card-${letter}"
+            onclick="updateSignaryDetail('${letter}')"
+            class="signary-card p-3 rounded-2xl bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-300 flex flex-col items-center text-center transition cursor-pointer"
+          >
+            <span class="text-2xl leading-none mb-1" aria-hidden="true">${profile.emoji}</span>
+            <span class="text-sm font-extrabold text-slate-900">${letter}</span>
+            <span class="text-[10px] font-medium text-indigo-700 bg-indigo-100/80 px-1.5 py-0.5 rounded mt-1">
+              Em breve
+            </span>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function updateSignaryDetail(letter) {
+      const upper = String(letter).toUpperCase();
+      if (!GESTURE_PROFILES[upper]) return;
+
+      state.signarySelectedLetter = upper;
+      const profile = GESTURE_PROFILES[upper];
+
+      document.getElementById('signary-detail-emoji').textContent = profile.emoji;
+      document.getElementById('signary-detail-letter').textContent = `Letra ${upper}`;
+      document.getElementById('signary-detail-cmd').textContent = `"${upper}"`;
+      document.getElementById('signary-detail-placeholder').innerHTML =
+        `<em>Em breve:</em> espaço reservado para foto/vídeo do sinal <strong>${upper}</strong> e observação de movimento (${escapeHtml(profile.pose)}).`;
+
+      document.querySelectorAll('.signary-card').forEach((card) => {
+        card.classList.remove('ring-2', 'ring-indigo-600', 'bg-indigo-50', 'border-indigo-400');
+      });
+      const selectedCard = document.getElementById(`signary-card-${upper}`);
+      if (selectedCard) {
+        selectedCard.classList.add('ring-2', 'ring-indigo-600', 'bg-indigo-50', 'border-indigo-400');
+      }
+    }
+
+    function sendSignaryLetterToHand() {
+      const letter = state.signarySelectedLetter || 'A';
+      sendCommandToHC05(letter, 'SINALARIO');
+      showToast(`Comando "${letter}" enviado ao HC-05 a partir do Sinalário.`, 'success');
+    }
+
+    function goToKeyboardWithLetter() {
+      const letter = state.signarySelectedLetter || 'A';
+      switchTab('keyboard');
+      handleKeyboardLetter(letter);
+    }
+
+    // ==================== UTILITÁRIOS DE UI ====================
+    let toastTimeoutId = null;
+    function showToast(message, type = 'info') {
+      const banner = document.getElementById('toast-banner');
+      const styles = {
+        success: 'bg-emerald-50 text-emerald-900 border-emerald-200',
+        error: 'bg-rose-50 text-rose-900 border-rose-200',
+        info: 'bg-blue-50 text-blue-900 border-blue-200'
+      };
+
+      banner.className = `mx-4 mt-3 px-3.5 py-2.5 rounded-2xl text-xs sm:text-sm font-medium border shadow-sm transition-all shrink-0 z-10 ${styles[type] || styles.info}`;
+      banner.textContent = message;
+      banner.classList.remove('hidden');
+
+      if (toastTimeoutId) clearTimeout(toastTimeoutId);
+      toastTimeoutId = setTimeout(() => {
+        banner.classList.add('hidden');
+      }, 3400);
+    }
+
+    function showGameFeedback(elementId, message, isSuccess) {
+      const el = document.getElementById(elementId);
+      el.className = isSuccess
+        ? 'rounded-2xl p-3 text-xs sm:text-sm font-semibold border bg-emerald-50 text-emerald-900 border-emerald-200'
+        : 'rounded-2xl p-3 text-xs sm:text-sm font-semibold border bg-rose-50 text-rose-900 border-rose-200';
+      el.textContent = message;
+      el.classList.remove('hidden');
+    }
+
+    function hideFeedback(elementId) {
+      const el = document.getElementById(elementId);
+      if (el) {
+        el.classList.add('hidden');
+        el.textContent = '';
+      }
+    }
+
+    function normalizeWord(str) {
+      return String(str || '')
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .replace(/[^a-zA-Z]/g, '')
+        .toUpperCase();
+    }
+
+    function shuffleArray(arr) {
+      const copy = [...arr];
+      for (let i = copy.length - 1; i > 0; i -= 1) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+  </script>
+</body>
+</html>
